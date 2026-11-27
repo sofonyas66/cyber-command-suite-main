@@ -18,10 +18,12 @@ import {
   Radar,
   Shield,
   Search,
+  Plus,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line } from "recharts";
 import { supabase } from "@/integrations/supabase/client";
 import { useWorkspace } from "@/hooks/useWorkspace";
+import TaskFormModal from "@/components/modals/TaskFormModal";
 import { format, subWeeks, startOfWeek, endOfWeek, differenceInDays } from "date-fns";
 
 const getSeverityColor = (severity: string) => {
@@ -40,9 +42,10 @@ const getSeverityColor = (severity: string) => {
 };
 
 export default function Dashboard() {
-  const { activeWorkspace } = useWorkspace();
+  const { activeWorkspace, canEdit } = useWorkspace();
   const navigate = useNavigate();
 
+  const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [openVulns, setOpenVulns] = useState<number | null>(null);
   const [activeIncidents, setActiveIncidents] = useState<number | null>(null);
   const [assetsCount, setAssetsCount] = useState<number | null>(null);
@@ -55,10 +58,9 @@ export default function Dashboard() {
   const [upcomingTasksState, setUpcomingTasksState] = useState<any[] | null>(null);
   const [lastScan, setLastScan] = useState<string | null>(null);
 
-  useEffect(() => {
-    const workspaceFilter = (q: any) => (activeWorkspace?.id ? q.eq('workspace_id', activeWorkspace.id) : q);
+  const workspaceFilter = (q: any) => (activeWorkspace?.id ? q.eq('workspace_id', activeWorkspace.id) : q);
 
-    async function fetchDashboard() {
+  const fetchDashboard = async () => {
       try {
         // KPI counts
         const vulnQ = workspaceFilter(supabase.from('vulnerabilities').select('id', { count: 'exact' })).neq('status', 'mitigated');
@@ -222,8 +224,9 @@ export default function Dashboard() {
       } catch (err) {
         console.error('Failed to load dashboard data', err);
       }
-    }
+    };
 
+  useEffect(() => {
     fetchDashboard();
   }, [activeWorkspace?.id]);
 
@@ -250,7 +253,8 @@ export default function Dashboard() {
   const sourceUpcomingTasks = upcomingTasksState === null ? [] : upcomingTasksState;
 
   return (
-    <div className="space-y-6">
+    <>
+      <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -511,10 +515,18 @@ export default function Dashboard() {
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
               <CardTitle className="text-lg">Upcoming Tasks</CardTitle>
-              <Button variant="ghost" size="sm" className="text-xs" onClick={() => navigate("/settings")}>
-                View all
-                <ArrowRight className="ml-1 h-3 w-3" />
-              </Button>
+              <div className="flex items-center gap-2">
+                {canEdit && (
+                  <Button variant="outline" size="sm" onClick={() => setTaskModalOpen(true)}>
+                    <Plus className="h-3.5 w-3.5 mr-1.5" />
+                    Add Task
+                  </Button>
+                )}
+                <Button variant="ghost" size="sm" className="text-xs" onClick={() => navigate("/settings")}>
+                  View all
+                  <ArrowRight className="ml-1 h-3 w-3" />
+                </Button>
+              </div>
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -551,5 +563,7 @@ export default function Dashboard() {
 
       {/* Quick Stats Bar removed: Uptime and MTTR have no real data source in the schema and displaying fake metrics is misleading */}
     </div>
+    <TaskFormModal open={taskModalOpen} onOpenChange={setTaskModalOpen} onSaved={fetchDashboard} />
+    </>
   );
 }
