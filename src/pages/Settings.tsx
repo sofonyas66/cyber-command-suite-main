@@ -191,20 +191,24 @@ export default function Settings() {
                   <p className="font-medium">Export All Data</p>
                   <p className="text-sm text-muted-foreground">Download all your data as JSON</p>
                 </div>
-                <Button variant="outline" size="sm">
-                  <Download className="h-4 w-4 mr-2" />
-                  Export
-                </Button>
+                <span title="Coming soon">
+                  <Button variant="outline" size="sm" disabled>
+                    <Download className="h-4 w-4 mr-2" />
+                    Export
+                  </Button>
+                </span>
               </div>
               <div className="flex items-center justify-between p-3 rounded-lg border">
                 <div>
                   <p className="font-medium">Import Data</p>
                   <p className="text-sm text-muted-foreground">Import from backup or migration</p>
                 </div>
-                <Button variant="outline" size="sm">
-                  <Upload className="h-4 w-4 mr-2" />
-                  Import
-                </Button>
+                <span title="Coming soon">
+                  <Button variant="outline" size="sm" disabled>
+                    <Upload className="h-4 w-4 mr-2" />
+                    Import
+                  </Button>
+                </span>
               </div>
             </CardContent>
           </Card>
