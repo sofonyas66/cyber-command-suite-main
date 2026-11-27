@@ -1259,6 +1259,10 @@ export type Database = {
         Args: { _user_id: string; _workspace_id: string }
         Returns: boolean
       }
+      delete_workspace_data: {
+        Args: { _workspace_id: string }
+        Returns: undefined
+      }
     }
     Enums: {
       asset_criticality: "critical" | "high" | "medium" | "low"
