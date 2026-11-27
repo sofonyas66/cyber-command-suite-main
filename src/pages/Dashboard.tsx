@@ -24,6 +24,8 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pi
 import { supabase } from "@/integrations/supabase/client";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import TaskFormModal from "@/components/modals/TaskFormModal";
+import { toast } from "sonner";
+import { getErrorMessage } from "@/lib/errors";
 import { format, subWeeks, startOfWeek, endOfWeek, differenceInDays } from "date-fns";
 
 const getSeverityColor = (severity: string) => {
@@ -46,6 +48,7 @@ export default function Dashboard() {
   const navigate = useNavigate();
 
   const [taskModalOpen, setTaskModalOpen] = useState(false);
+  const [taskUpdatingIds, setTaskUpdatingIds] = useState<Set<string>>(new Set());
   const [openVulns, setOpenVulns] = useState<number | null>(null);
   const [activeIncidents, setActiveIncidents] = useState<number | null>(null);
   const [assetsCount, setAssetsCount] = useState<number | null>(null);
@@ -225,6 +228,33 @@ export default function Dashboard() {
         console.error('Failed to load dashboard data', err);
       }
     };
+
+  const handleTaskComplete = async (taskId: string) => {
+    if (taskUpdatingIds.has(taskId)) return;
+    setTaskUpdatingIds((prev) => {
+      const next = new Set(prev);
+      next.add(taskId);
+      return next;
+    });
+    try {
+      const { error } = await supabase
+        .from("tasks")
+        .update({ status: "completed", completed_at: new Date().toISOString() })
+        .eq("id", taskId)
+        .select()
+        .single();
+      if (error) throw error;
+      fetchDashboard();
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setTaskUpdatingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(taskId);
+        return next;
+      });
+    }
+  };
 
   useEffect(() => {
     fetchDashboard();
@@ -541,7 +571,16 @@ export default function Dashboard() {
                   key={task.id}
                   className="flex items-center gap-3 p-3 rounded-lg bg-muted/30 hover:bg-muted/50 transition-colors cursor-pointer"
                 >
-                  <input type="checkbox" className="h-4 w-4 rounded border-border" readOnly />
+                  {canEdit ? (
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 rounded border-border"
+                      disabled={taskUpdatingIds.has(task.id)}
+                      onChange={() => handleTaskComplete(task.id)}
+                    />
+                  ) : (
+                    <input type="checkbox" className="h-4 w-4 rounded border-border" readOnly />
+                  )}
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium">{task.title}</p>
                     <div className="flex items-center gap-2 mt-1">
