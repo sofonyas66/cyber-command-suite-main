@@ -24,13 +24,22 @@ import { useWorkspace } from "@/hooks/useWorkspace";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import IntegrationsTab from "@/components/settings/IntegrationsTab";
+import DeleteWorkspaceDataDialog from "@/components/DeleteWorkspaceDataDialog";
 
 export default function Settings() {
   const { theme, setTheme } = useTheme();
   const { user } = useAuth();
+  const { activeWorkspace, canDelete } = useWorkspace();
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 
   return (
     <div className="space-y-6">
+      <DeleteWorkspaceDataDialog
+        open={deleteDialogOpen}
+        onOpenChange={setDeleteDialogOpen}
+        workspaceName={activeWorkspace?.name || ""}
+        workspaceId={activeWorkspace?.id || ""}
+      />
       {/* Header */}
       <div>
         <h1 className="text-2xl font-bold">Settings</h1>
@@ -214,7 +223,11 @@ export default function Settings() {
                   <p className="font-medium">Delete All Data</p>
                   <p className="text-sm text-muted-foreground">Permanently remove all your data</p>
                 </div>
-                <Button variant="destructive" size="sm">Delete All</Button>
+                {canDelete && (
+                  <Button variant="destructive" size="sm" onClick={() => setDeleteDialogOpen(true)}>
+                    Delete All
+                  </Button>
+                )}
               </div>
             </CardContent>
           </Card>
