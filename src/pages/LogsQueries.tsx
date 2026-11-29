@@ -60,21 +60,25 @@ export default function LogsQueries() {
 
   const sourceSnippets = snippets === null ? [] : snippets;
 
-  const filteredQueries = [].filter((query) => {
-    const matchesSearch =
-      query.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      query.query.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      query.tags.some((tag) => tag.toLowerCase().includes(searchQuery.toLowerCase()));
-    return matchesSearch;
-  });
+  const filteredQueries = sourceSnippets
+    .filter((row) => row.query)
+    .filter((query) => {
+      const matchesSearch =
+        query.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        query.query.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        query.tags?.some((tag: string) => tag.toLowerCase().includes(searchQuery.toLowerCase()));
+      return matchesSearch;
+    });
 
-  const filteredSnippets = sourceSnippets.filter((snippet) => {
-    const matchesSearch =
-      snippet.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      snippet.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      snippet.tags?.some((tag) => tag.toLowerCase().includes(searchQuery.toLowerCase()));
-    return matchesSearch;
-  });
+  const filteredSnippets = sourceSnippets
+    .filter((row) => row.content)
+    .filter((snippet) => {
+      const matchesSearch =
+        snippet.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        snippet.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        snippet.tags?.some((tag: string) => tag.toLowerCase().includes(searchQuery.toLowerCase()));
+      return matchesSearch;
+    });
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
@@ -137,10 +141,11 @@ export default function LogsQueries() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
                       <h3 className="font-medium">{query.title}</h3>
-                      {query.starred && <Star className="h-4 w-4 text-warning fill-warning" />}
-                      <Badge variant="outline" className="text-xs">
-                        {query.log_source}
-                      </Badge>
+                      {query.log_source && (
+                        <Badge variant="outline" className="text-xs">
+                          {query.log_source}
+                        </Badge>
+                      )}
                     </div>
                     <p className="text-sm text-muted-foreground mb-3">{query.description}</p>
                     <div className="code-block">
@@ -148,7 +153,7 @@ export default function LogsQueries() {
                     </div>
                     <div className="flex items-center gap-4 mt-3">
                       <div className="flex gap-1">
-                        {query.tags.map((tag) => (
+                        {query.tags?.map((tag) => (
                           <Badge key={tag} variant="secondary" className="text-[10px]">
                             {tag}
                           </Badge>
@@ -156,7 +161,9 @@ export default function LogsQueries() {
                       </div>
                       <span className="text-xs text-muted-foreground flex items-center gap-1">
                         <Clock className="h-3 w-3" />
-                        Last used {Math.floor((Date.now() - query.last_used.getTime()) / (1000 * 60 * 60))}h ago
+                        {query.created_at
+                          ? new Date(query.created_at).toLocaleDateString()
+                          : "Unknown date"}
                       </span>
                     </div>
                   </div>
@@ -202,9 +209,9 @@ export default function LogsQueries() {
                 <div className="code-block mb-3">
                   <pre className="text-xs whitespace-pre-wrap">{snippet.content}</pre>
                 </div>
-                {snippet.notes && (
+                {snippet.description && (
                   <p className="text-sm text-muted-foreground bg-muted/30 rounded-md p-2">
-                    <strong>Notes:</strong> {snippet.notes}
+                    <strong>Notes:</strong> {snippet.description}
                   </p>
                 )}
                 <div className="flex items-center gap-4 mt-3">
