@@ -15,11 +15,16 @@ import {
   Tag,
   Terminal,
   CheckCircle2,
+  Pencil,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useWorkspace } from "@/hooks/useWorkspace";
+import { getErrorMessage } from "@/lib/errors";
+import ConfirmDeleteDialog from "@/components/modals/ConfirmDeleteDialog";
 import LogSnippetFormModal from "@/components/modals/LogSnippetFormModal";
+import type { Database } from "@/integrations/supabase/types";
 
 
 // TODO: no saved_queries table exists yet, this is placeholder-only
@@ -27,9 +32,12 @@ import LogSnippetFormModal from "@/components/modals/LogSnippetFormModal";
 export default function LogsQueries() {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTab, setActiveTab] = useState("queries");
-  const { activeWorkspace, canEdit } = useWorkspace();
+  const { activeWorkspace, canEdit, canDelete } = useWorkspace();
   const [snippetModalOpen, setSnippetModalOpen] = useState(false);
   const [snippetModalType, setSnippetModalType] = useState<"query" | "snippet">("query");
+  const [editingSnippet, setEditingSnippet] = useState<Database["public"]["Tables"]["log_snippets"]["Row"] | null>(null);
+  const [rowToDelete, setRowToDelete] = useState<Database["public"]["Tables"]["log_snippets"]["Row"] | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const [snippets, setSnippets] = useState<any[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -86,6 +94,22 @@ export default function LogsQueries() {
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
     toast.success("Copied to clipboard");
+  };
+
+  const confirmDelete = async () => {
+    if (!rowToDelete) return;
+    setDeleting(true);
+    try {
+      const { error } = await supabase.from("log_snippets").delete().eq("id", rowToDelete.id);
+      if (error) throw error;
+      toast.success("Deleted");
+      fetchSnippets();
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setDeleting(false);
+      setRowToDelete(null);
+    }
   };
 
   return (
@@ -179,14 +203,39 @@ export default function LogsQueries() {
                       </span>
                     </div>
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => copyToClipboard(query.query)}
-                  >
-                    <Copy className="h-4 w-4 mr-2" />
-                    Copy
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => copyToClipboard(query.query)}
+                    >
+                      <Copy className="h-4 w-4 mr-2" />
+                      Copy
+                    </Button>
+                    {canEdit && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setEditingSnippet(query);
+                          setSnippetModalOpen(true);
+                        }}
+                      >
+                        <Pencil className="h-4 w-4 mr-2" />
+                        Edit
+                      </Button>
+                    )}
+                    {canDelete && (
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        onClick={() => setRowToDelete(query)}
+                      >
+                        <Trash2 className="h-4 w-4 mr-2" />
+                        Delete
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -209,14 +258,39 @@ export default function LogsQueries() {
                       ))}
                     </div>
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => copyToClipboard(snippet.content)}
-                  >
-                    <Copy className="h-4 w-4 mr-2" />
-                    Copy
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => copyToClipboard(snippet.content)}
+                    >
+                      <Copy className="h-4 w-4 mr-2" />
+                      Copy
+                    </Button>
+                    {canEdit && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setEditingSnippet(snippet);
+                          setSnippetModalOpen(true);
+                        }}
+                      >
+                        <Pencil className="h-4 w-4 mr-2" />
+                        Edit
+                      </Button>
+                    )}
+                    {canDelete && (
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        onClick={() => setRowToDelete(snippet)}
+                      >
+                        <Trash2 className="h-4 w-4 mr-2" />
+                        Delete
+                      </Button>
+                    )}
+                  </div>
                 </div>
                 <div className="code-block mb-3">
                   <pre className="text-xs whitespace-pre-wrap">{snippet.content}</pre>
@@ -276,9 +350,23 @@ export default function LogsQueries() {
       </div>
       <LogSnippetFormModal
         open={snippetModalOpen}
-        onOpenChange={setSnippetModalOpen}
+        onOpenChange={(v) => {
+          setSnippetModalOpen(v);
+          if (!v) setEditingSnippet(null);
+        }}
         onSaved={fetchSnippets}
         defaultType={snippetModalType}
+        logSnippet={editingSnippet}
+      />
+      <ConfirmDeleteDialog
+        open={!!rowToDelete}
+        onOpenChange={(v) => {
+          if (!v) setRowToDelete(null);
+        }}
+        title={`Delete "${rowToDelete?.title || ""}"?`}
+        description="Are you sure you want to delete this item? This action cannot be undone."
+        loading={deleting}
+        onConfirm={confirmDelete}
       />
     </>
   );
