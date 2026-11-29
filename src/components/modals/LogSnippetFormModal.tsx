@@ -14,18 +14,20 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useWorkspace } from "@/hooks/useWorkspace";
 import { getErrorMessage } from "@/lib/errors";
+import type { Database } from "@/integrations/supabase/types";
 
 interface LogSnippetFormModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved?: () => void;
   defaultType: "query" | "snippet";
+  logSnippet?: Database["public"]["Tables"]["log_snippets"]["Row"] | null;
 }
 
 interface LogSnippetFormState {
@@ -43,9 +45,11 @@ export default function LogSnippetFormModal({
   onOpenChange,
   onSaved,
   defaultType,
+  logSnippet = null,
 }: LogSnippetFormModalProps) {
   const { user } = useAuth();
   const { activeWorkspace } = useWorkspace();
+  const isEditMode = !!logSnippet;
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState<LogSnippetFormState>({
     type: defaultType,
@@ -56,6 +60,36 @@ export default function LogSnippetFormModal({
     query: "",
     content: "",
   });
+
+  // Pre-fill form when editing, or reset to defaults when creating
+  useEffect(() => {
+    if (!open) return;
+
+    if (logSnippet) {
+      // Edit mode: pre-fill from existing log snippet
+      const detectedType = logSnippet.query ? "query" : "snippet";
+      setForm({
+        type: detectedType,
+        title: logSnippet.title || "",
+        description: logSnippet.description || "",
+        log_source: logSnippet.log_source || "",
+        tags: Array.isArray(logSnippet.tags) ? logSnippet.tags.join(", ") : (logSnippet.tags || ""),
+        query: logSnippet.query || "",
+        content: logSnippet.content || "",
+      });
+    } else {
+      // Create mode: reset to defaults
+      setForm({
+        type: defaultType,
+        title: "",
+        description: "",
+        log_source: "",
+        tags: "",
+        query: "",
+        content: "",
+      });
+    }
+  }, [open, logSnippet, defaultType]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,42 +115,84 @@ export default function LogSnippetFormModal({
     }
     setLoading(true);
     try {
-      const payload = {
-        user_id: user.id,
-        workspace_id: activeWorkspace.id,
-        title: form.title,
-        description: form.description || null,
-        log_source: form.log_source || null,
-        tags: form.tags
-          ? form.tags
-              .split(",")
-              .map((s) => s.trim())
-              .filter(Boolean)
-          : [],
-        query: form.type === "query" ? form.query : null,
-        content: form.type === "snippet" ? form.content : null,
-      };
-      const { data, error } = await supabase
-        .from("log_snippets")
-        .insert([payload])
-        .select()
-        .single();
-      if (error) throw error;
-      if (!data) throw new Error("Insert returned no row");
-      toast.success(form.type === "query" ? "Query saved" : "Snippet saved");
-      onOpenChange(false);
-      setForm({
-        type: defaultType,
-        title: "",
-        description: "",
-        log_source: "",
-        tags: "",
-        query: "",
-        content: "",
-      });
-      onSaved?.();
+      if (isEditMode && logSnippet) {
+        // Edit mode: update existing log snippet
+        const editPayload: Database["public"]["Tables"]["log_snippets"]["Update"] = {
+          title: form.title,
+          description: form.description || null,
+          log_source: form.log_source || null,
+          tags: form.tags
+            ? form.tags
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean)
+            : [],
+        };
+        // Set query or content based on form.type (the other stays null)
+        if (form.type === "query") {
+          editPayload.query = form.query;
+          editPayload.content = null;
+        } else {
+          editPayload.query = null;
+          editPayload.content = form.content;
+        }
+
+        const { data, error } = await supabase
+          .from("log_snippets")
+          .update(editPayload)
+          .eq("id", logSnippet.id)
+          .select()
+          .single();
+        if (error) throw error;
+        if (!data) throw new Error("Update returned no row");
+        toast.success(form.type === "query" ? "Query updated" : "Snippet updated");
+        onOpenChange(false);
+        onSaved?.();
+      } else {
+        // Create mode: insert new log snippet
+        const payload: Database["public"]["Tables"]["log_snippets"]["Insert"] = {
+          user_id: user.id,
+          workspace_id: activeWorkspace.id,
+          title: form.title,
+          description: form.description || null,
+          log_source: form.log_source || null,
+          tags: form.tags
+            ? form.tags
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean)
+            : [],
+        };
+        if (form.type === "query") {
+          payload.query = form.query;
+          payload.content = null;
+        } else {
+          payload.query = null;
+          payload.content = form.content;
+        }
+
+        const { data, error } = await supabase
+          .from("log_snippets")
+          .insert([payload])
+          .select()
+          .single();
+        if (error) throw error;
+        if (!data) throw new Error("Insert returned no row");
+        toast.success(form.type === "query" ? "Query saved" : "Snippet saved");
+        onOpenChange(false);
+        setForm({
+          type: defaultType,
+          title: "",
+          description: "",
+          log_source: "",
+          tags: "",
+          query: "",
+          content: "",
+        });
+        onSaved?.();
+      }
     } catch (err) {
-      console.error("Create log snippet failed", err);
+      console.error(isEditMode ? "Update log snippet failed" : "Create log snippet failed", err);
       toast.error(getErrorMessage(err));
     } finally {
       setLoading(false);
@@ -127,14 +203,16 @@ export default function LogSnippetFormModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Create Log Snippet</DialogTitle>
+          <DialogTitle>{isEditMode ? "Edit Log Snippet" : "Create Log Snippet"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4 mt-4">
           <Tabs value={form.type} onValueChange={(v) => setForm({ ...form, type: v as "query" | "snippet" })} className="w-full">
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="query" type="button">Saved Query</TabsTrigger>
-              <TabsTrigger value="snippet" type="button">Log Snippet</TabsTrigger>
-            </TabsList>
+            {!isEditMode && (
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="query" type="button">Saved Query</TabsTrigger>
+                <TabsTrigger value="snippet" type="button">Log Snippet</TabsTrigger>
+              </TabsList>
+            )}
 
             <TabsContent value="query" className="space-y-4 mt-4">
               <div className="space-y-2">
@@ -244,7 +322,7 @@ export default function LogSnippetFormModal({
               Cancel
             </Button>
             <Button type="submit" disabled={loading}>
-              {loading ? "Saving..." : "Create"}
+              {loading ? "Saving..." : isEditMode ? "Update" : "Create"}
             </Button>
           </div>
         </form>
