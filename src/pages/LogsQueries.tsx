@@ -19,6 +19,7 @@ import {
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useWorkspace } from "@/hooks/useWorkspace";
+import LogSnippetFormModal from "@/components/modals/LogSnippetFormModal";
 
 
 // TODO: no saved_queries table exists yet, this is placeholder-only
@@ -26,7 +27,9 @@ import { useWorkspace } from "@/hooks/useWorkspace";
 export default function LogsQueries() {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTab, setActiveTab] = useState("queries");
-  const { activeWorkspace } = useWorkspace();
+  const { activeWorkspace, canEdit } = useWorkspace();
+  const [snippetModalOpen, setSnippetModalOpen] = useState(false);
+  const [snippetModalType, setSnippetModalType] = useState<"query" | "snippet">("query");
 
   const [snippets, setSnippets] = useState<any[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -86,17 +89,26 @@ export default function LogsQueries() {
   };
 
   return (
-    <div className="space-y-6">
+    <>
+      <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Logs & Queries</h1>
           <p className="text-muted-foreground">Save and manage SIEM queries and log snippets</p>
         </div>
-        <Button size="sm">
-          <Plus className="h-4 w-4 mr-2" />
-          Add New
-        </Button>
+        {canEdit && (
+          <Button
+            size="sm"
+            onClick={() => {
+              setSnippetModalType(activeTab === "snippets" ? "snippet" : "query");
+              setSnippetModalOpen(true);
+            }}
+          >
+            <Plus className="h-4 w-4 mr-2" />
+            Add New
+          </Button>
+        )}
       </div>
 
       {/* Tabs */}
@@ -244,8 +256,14 @@ export default function LogsQueries() {
                     ? "Loading..."
                     : "Save interesting log entries for reference and analysis"}
                 </p>
-                {snippets !== null && snippets.length === 0 && (
-                  <Button size="sm" onClick={() => setActiveTab("queries")}>
+                {canEdit && snippets !== null && snippets.length === 0 && (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setSnippetModalType("snippet");
+                      setSnippetModalOpen(true);
+                    }}
+                  >
                     <Plus className="h-4 w-4 mr-2" />
                     Add First Snippet
                   </Button>
@@ -255,6 +273,13 @@ export default function LogsQueries() {
           )}
         </TabsContent>
       </Tabs>
-    </div>
+      </div>
+      <LogSnippetFormModal
+        open={snippetModalOpen}
+        onOpenChange={setSnippetModalOpen}
+        onSaved={fetchSnippets}
+        defaultType={snippetModalType}
+      />
+    </>
   );
 }
