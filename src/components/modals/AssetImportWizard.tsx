@@ -14,6 +14,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
+import type { Database } from "@/integrations/supabase/types";
 
 interface AssetImportWizardProps {
   open: boolean;
@@ -37,6 +47,43 @@ interface ColumnMapping {
   notes?: string;
   tags?: string;
 }
+
+interface ProcessedAsset {
+  hostname: string;
+  ip_address?: string;
+  asset_type?: string;
+  criticality: Database["public"]["Enums"]["asset_criticality"] | null;
+  environment: Database["public"]["Enums"]["asset_environment"] | null;
+  os?: string;
+  os_version?: string;
+  mac_address?: string;
+  owner?: string;
+  location?: string;
+  notes?: string;
+  tags?: string[];
+  invalid_criticality?: string;
+  invalid_environment?: string;
+  isNew: boolean;
+}
+
+interface SkippedRow {
+  originalHostname: string;
+  reason: string;
+}
+
+const validCriticality = new Set<Database["public"]["Enums"]["asset_criticality"]>([
+  "critical",
+  "high",
+  "medium",
+  "low",
+]);
+const validEnvironment = new Set<Database["public"]["Enums"]["asset_environment"]>([
+  "production",
+  "staging",
+  "development",
+  "testing",
+  "dmz",
+]);
 
 const synonymMap: Record<keyof ColumnMapping, string[]> = {
   hostname: ["hostname", "host", "name", "dns_name"],
@@ -76,6 +123,8 @@ export default function AssetImportWizard({
   const [headers, setHeaders] = useState<string[]>([]);
   const [rows, setRows] = useState<Record<string, string>[]>([]);
   const [mapping, setMapping] = useState<ColumnMapping>({});
+  const [processedRows, setProcessedRows] = useState<ProcessedAsset[]>([]);
+  const [skippedRows, setSkippedRows] = useState<SkippedRow[]>([]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -99,8 +148,106 @@ export default function AssetImportWizard({
       setStep("upload");
       setHeaders([]);
       setRows([]);
+      setMapping({});
+      setProcessedRows([]);
+      setSkippedRows([]);
     }
     onOpenChange(nextOpen);
+  };
+
+  const processPreview = () => {
+    const valid: ProcessedAsset[] = [];
+    const skipped: SkippedRow[] = [];
+
+    const hostnameColumn = mapping.hostname;
+
+    const lastIndices = new Map<string, number>();
+    rows.forEach((row, idx) => {
+      if (!hostnameColumn) return;
+      const hostname = (row[hostnameColumn] || "").trim();
+      if (!hostname) return;
+      lastIndices.set(hostname.toLowerCase(), idx);
+    });
+
+    rows.forEach((row, idx) => {
+      const rawHostname = hostnameColumn ? row[hostnameColumn] : undefined;
+      const hostname = (rawHostname || "").trim();
+
+      if (!hostname) {
+        skipped.push({
+          originalHostname: rawHostname || "(empty)",
+          reason: "Missing hostname",
+        });
+        return;
+      }
+
+      const key = hostname.toLowerCase();
+      if (idx !== lastIndices.get(key)) {
+        skipped.push({
+          originalHostname: hostname,
+          reason: "Superseded by a later row with the same hostname",
+        });
+        return;
+      }
+
+      let criticality: Database["public"]["Enums"]["asset_criticality"] | null = null;
+      let invalidCriticality: string | undefined;
+      if (mapping.criticality) {
+        const val = (row[mapping.criticality] || "").trim().toLowerCase();
+        if (val && validCriticality.has(val as Database["public"]["Enums"]["asset_criticality"])) {
+          criticality = val as Database["public"]["Enums"]["asset_criticality"];
+        } else if (val) {
+          invalidCriticality = val;
+        }
+      }
+
+      let environment: Database["public"]["Enums"]["asset_environment"] | null = null;
+      let invalidEnvironment: string | undefined;
+      if (mapping.environment) {
+        const val = (row[mapping.environment] || "").trim().toLowerCase();
+        if (val && validEnvironment.has(val as Database["public"]["Enums"]["asset_environment"])) {
+          environment = val as Database["public"]["Enums"]["asset_environment"];
+        } else if (val) {
+          invalidEnvironment = val;
+        }
+      }
+
+      const asset: ProcessedAsset = {
+        hostname,
+        ip_address: mapping.ip_address ? (row[mapping.ip_address]?.trim() || undefined) : undefined,
+        asset_type: mapping.asset_type ? (row[mapping.asset_type]?.trim() || undefined) : undefined,
+        criticality,
+        environment,
+        os: mapping.os ? (row[mapping.os]?.trim() || undefined) : undefined,
+        os_version: mapping.os_version ? (row[mapping.os_version]?.trim() || undefined) : undefined,
+        mac_address: mapping.mac_address ? (row[mapping.mac_address]?.trim() || undefined) : undefined,
+        owner: mapping.owner ? (row[mapping.owner]?.trim() || undefined) : undefined,
+        location: mapping.location ? (row[mapping.location]?.trim() || undefined) : undefined,
+        notes: mapping.notes ? (row[mapping.notes]?.trim() || undefined) : undefined,
+        tags: mapping.tags
+          ? (row[mapping.tags] || "")
+              .split(",")
+              .map((t) => t.trim())
+              .filter((t) => t.length > 0)
+          : undefined,
+        // TODO: match against existing assets from Supabase to determine
+        // isNew/existingId — wired in the next stage.
+        isNew: true,
+      };
+
+      if (invalidCriticality) {
+        asset.invalid_criticality = invalidCriticality;
+      }
+      if (invalidEnvironment) {
+        asset.invalid_environment = invalidEnvironment;
+      }
+
+      valid.push(asset);
+    });
+
+    setProcessedRows(valid);
+    setSkippedRows(skipped);
+    setStep("preview");
   };
 
   return (
@@ -187,10 +334,7 @@ export default function AssetImportWizard({
               })()}
             </div>
             <div className="flex justify-end">
-              <Button
-                onClick={() => setStep("preview")}
-                disabled={!mapping.hostname}
-              >
+              <Button onClick={processPreview} disabled={!mapping.hostname}>
                 Next
               </Button>
             </div>
@@ -205,8 +349,63 @@ export default function AssetImportWizard({
         {step === "preview" && (
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              {rows.length} row{rows.length === 1 ? "" : "s"} parsed.
+              {processedRows.length} asset{processedRows.length === 1 ? "" : "s"} ready to import, {skippedRows.length} skipped.
             </p>
+            <div className="border rounded-lg overflow-auto max-h-96">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Hostname</TableHead>
+                    <TableHead>IP Address</TableHead>
+                    <TableHead>Asset Type</TableHead>
+                    <TableHead>Criticality</TableHead>
+                    <TableHead>Environment</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {processedRows.map((asset, i) => (
+                    <TableRow key={i}>
+                      <TableCell>{asset.hostname}</TableCell>
+                      <TableCell>{asset.ip_address || "-"}</TableCell>
+                      <TableCell>{asset.asset_type || "-"}</TableCell>
+                      <TableCell>
+                        {asset.invalid_criticality ? (
+                          <span className="text-destructive">
+                            {asset.criticality || "-"} (invalid: {asset.invalid_criticality})
+                          </span>
+                        ) : (
+                          asset.criticality || "-"
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {asset.invalid_environment ? (
+                          <span className="text-destructive">
+                            {asset.environment || "-"} (invalid: {asset.invalid_environment})
+                          </span>
+                        ) : (
+                          asset.environment || "-"
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+            {skippedRows.length > 0 && (
+              <details className="border rounded-lg p-3">
+                <summary className="text-sm font-medium cursor-pointer">
+                  Skipped rows ({skippedRows.length})
+                </summary>
+                <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
+                  {skippedRows.map((row, i) => (
+                    <li key={i}>
+                      <Badge variant="destructive" className="mr-2">{row.reason}</Badge>
+                      {row.originalHostname}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             <div className="flex justify-end">
               <Button onClick={() => setStep("import")}>Confirm Import</Button>
             </div>
