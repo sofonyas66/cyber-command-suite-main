@@ -7,6 +7,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 interface AssetImportWizardProps {
   open: boolean;
@@ -16,6 +23,50 @@ interface AssetImportWizardProps {
 
 type WizardStep = "upload" | "mapping" | "preview" | "import";
 
+interface ColumnMapping {
+  hostname?: string;
+  ip_address?: string;
+  asset_type?: string;
+  criticality?: string;
+  environment?: string;
+  os?: string;
+  os_version?: string;
+  mac_address?: string;
+  owner?: string;
+  location?: string;
+  notes?: string;
+  tags?: string;
+}
+
+const synonymMap: Record<keyof ColumnMapping, string[]> = {
+  hostname: ["hostname", "host", "name", "dns_name"],
+  ip_address: ["ip_address", "ip address", "ip"],
+  asset_type: ["asset_type", "type"],
+  criticality: ["criticality", "risk"],
+  environment: ["environment", "env"],
+  os: ["os", "operating_system", "operating system"],
+  os_version: ["os_version", "os version"],
+  mac_address: ["mac_address", "mac"],
+  owner: ["owner"],
+  location: ["location", "site"],
+  notes: ["notes"],
+  tags: ["tags"],
+};
+
+const detectMapping = (headers: string[]): ColumnMapping => {
+  const mapping: ColumnMapping = {};
+  for (const field of Object.keys(synonymMap) as (keyof ColumnMapping)[]) {
+    const synonyms = synonymMap[field];
+    const header = headers.find((h) =>
+      synonyms.some((s) => h.toLowerCase() === s.toLowerCase())
+    );
+    if (header) {
+      mapping[field] = header;
+    }
+  }
+  return mapping;
+};
+
 export default function AssetImportWizard({
   open,
   onOpenChange,
@@ -24,6 +75,7 @@ export default function AssetImportWizard({
   const [step, setStep] = useState<WizardStep>("upload");
   const [headers, setHeaders] = useState<string[]>([]);
   const [rows, setRows] = useState<Record<string, string>[]>([]);
+  const [mapping, setMapping] = useState<ColumnMapping>({});
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -33,8 +85,10 @@ export default function AssetImportWizard({
       skipEmptyLines: "greedy",
       delimiter: "",
       complete: (results) => {
-        setHeaders(results.meta.fields || []);
+        const detectedHeaders = results.meta.fields || [];
+        setHeaders(detectedHeaders);
         setRows(results.data || []);
+        setMapping(detectMapping(detectedHeaders));
         setStep("mapping");
       },
     });
@@ -75,15 +129,76 @@ export default function AssetImportWizard({
 
         {step === "mapping" && (
           <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">Detected columns:</p>
-            <ul className="list-disc list-inside text-sm">
-              {headers.map((h) => (
-                <li key={h}>{h}</li>
-              ))}
-            </ul>
-            <div className="flex justify-end">
-              <Button onClick={() => setStep("preview")}>Next</Button>
+            <p className="text-sm text-muted-foreground">
+              Map CSV columns to asset fields. Hostname is required.
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {(() => {
+                const fields: (keyof ColumnMapping)[] = [
+                  "hostname",
+                  "ip_address",
+                  "asset_type",
+                  "criticality",
+                  "environment",
+                  "os",
+                  "os_version",
+                  "mac_address",
+                  "owner",
+                  "location",
+                  "notes",
+                  "tags",
+                ];
+                return fields.map((field) => {
+                  const label = field.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase());
+                  const isHostname = field === "hostname";
+                  const selectedValue = mapping[field];
+                  const options = ["Unmapped", ...headers];
+                  return (
+                    <div key={field}>
+                      <label className="block text-sm font-medium mb-1">
+                        {isHostname ? `${label} *` : label}
+                      </label>
+                      <Select
+                        value={selectedValue || "Unmapped"}
+                        onValueChange={(v) => {
+                          if (v === "Unmapped") {
+                            const newMapping = { ...mapping };
+                            delete newMapping[field];
+                            setMapping(newMapping);
+                          } else {
+                            setMapping({ ...mapping, [field]: v });
+                          }
+                        }}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {options.map((opt) => (
+                            <SelectItem key={opt} value={opt}>
+                              {opt}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  );
+                });
+              })()}
             </div>
+            <div className="flex justify-end">
+              <Button
+                onClick={() => setStep("preview")}
+                disabled={!mapping.hostname}
+              >
+                Next
+              </Button>
+            </div>
+            {!mapping.hostname && (
+              <p className="text-sm text-muted-foreground">
+                Hostname must be mapped.
+              </p>
+            )}
           </div>
         )}
 
