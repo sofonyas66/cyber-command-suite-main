@@ -24,6 +24,11 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import type { Database } from "@/integrations/supabase/types";
+import { useAuth } from "@/hooks/useAuth";
+import { useWorkspace } from "@/hooks/useWorkspace";
+import { supabase } from "@/integrations/supabase/client";
+import { toast } from "sonner";
+import { getErrorMessage } from "@/lib/errors";
 
 interface AssetImportWizardProps {
   open: boolean;
@@ -64,6 +69,7 @@ interface ProcessedAsset {
   invalid_criticality?: string;
   invalid_environment?: string;
   isNew: boolean;
+  existingId?: string;
 }
 
 interface SkippedRow {
@@ -122,9 +128,12 @@ export default function AssetImportWizard({
   const [step, setStep] = useState<WizardStep>("upload");
   const [headers, setHeaders] = useState<string[]>([]);
   const [rows, setRows] = useState<Record<string, string>[]>([]);
+  const { user } = useAuth();
+  const { activeWorkspace } = useWorkspace();
   const [mapping, setMapping] = useState<ColumnMapping>({});
   const [processedRows, setProcessedRows] = useState<ProcessedAsset[]>([]);
   const [skippedRows, setSkippedRows] = useState<SkippedRow[]>([]);
+  const [matchingExisting, setMatchingExisting] = useState(false);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -155,7 +164,7 @@ export default function AssetImportWizard({
     onOpenChange(nextOpen);
   };
 
-  const processPreview = () => {
+  const processPreview = async () => {
     const valid: ProcessedAsset[] = [];
     const skipped: SkippedRow[] = [];
 
@@ -244,6 +253,32 @@ export default function AssetImportWizard({
 
       valid.push(asset);
     });
+
+    setMatchingExisting(true);
+    try {
+      if (activeWorkspace?.id && valid.length > 0) {
+        const { data: existing, error } = await supabase
+          .from("assets")
+          .select("id, hostname")
+          .eq("workspace_id", activeWorkspace.id);
+        if (error) throw error;
+        const existingByHostname = new Map<string, string>();
+        (existing || []).forEach((a) => {
+          if (a.hostname) existingByHostname.set(a.hostname.toLowerCase(), a.id);
+        });
+        valid.forEach((asset) => {
+          const existingId = existingByHostname.get(asset.hostname.toLowerCase());
+          if (existingId) {
+            asset.isNew = false;
+            asset.existingId = existingId;
+          }
+        });
+      }
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setMatchingExisting(false);
+    }
 
     setProcessedRows(valid);
     setSkippedRows(skipped);
@@ -334,8 +369,8 @@ export default function AssetImportWizard({
               })()}
             </div>
             <div className="flex justify-end">
-              <Button onClick={processPreview} disabled={!mapping.hostname}>
-                Next
+              <Button onClick={processPreview} disabled={!mapping.hostname || matchingExisting}>
+                {matchingExisting ? "Checking existing assets..." : "Next"}
               </Button>
             </div>
             {!mapping.hostname && (
@@ -349,12 +384,13 @@ export default function AssetImportWizard({
         {step === "preview" && (
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              {processedRows.length} asset{processedRows.length === 1 ? "" : "s"} ready to import, {skippedRows.length} skipped.
+              {processedRows.filter((a) => a.isNew).length} new, {processedRows.filter((a) => !a.isNew).length} to update, {skippedRows.length} skipped.
             </p>
             <div className="border rounded-lg overflow-auto max-h-96">
               <Table>
                 <TableHeader>
                   <TableRow>
+                    <TableHead>Status</TableHead>
                     <TableHead>Hostname</TableHead>
                     <TableHead>IP Address</TableHead>
                     <TableHead>Asset Type</TableHead>
@@ -365,6 +401,11 @@ export default function AssetImportWizard({
                 <TableBody>
                   {processedRows.map((asset, i) => (
                     <TableRow key={i}>
+                      <TableCell>
+                        <Badge variant={asset.isNew ? "secondary" : "outline"}>
+                          {asset.isNew ? "New" : "Update"}
+                        </Badge>
+                      </TableCell>
                       <TableCell>{asset.hostname}</TableCell>
                       <TableCell>{asset.ip_address || "-"}</TableCell>
                       <TableCell>{asset.asset_type || "-"}</TableCell>
