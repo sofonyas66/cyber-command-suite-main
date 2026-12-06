@@ -46,6 +46,21 @@ serve(async (req) => {
       throw new Error('Splunk integration not found');
     }
 
+    // Check that requesting user is a member of the workspace that owns this integration
+    const { data: membership, error: membershipError } = await supabase
+      .from('workspace_members')
+      .select('role')
+      .eq('workspace_id', integration.workspace_id)
+      .eq('user_id', user.id)
+      .single();
+
+    if (membershipError || !membership) {
+      return new Response(JSON.stringify({ success: false, error: 'Forbidden' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
     // Get secrets for this integration
     const { data: secrets, error: secretsError } = await supabase
       .from('integration_secrets')
@@ -113,10 +128,10 @@ serve(async (req) => {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   } catch (error: any) {
-    console.error('Error in splunk-saved-searches:', error);
-    return new Response(JSON.stringify({ 
-      success: false, 
-      error: error.message 
+    console.error('Error in splunk-saved-searches:', error?.message || error);
+    return new Response(JSON.stringify({
+      success: false,
+      error: 'Failed to fetch saved searches' // Generic error to avoid info leakage
     }), {
       status: 400,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
