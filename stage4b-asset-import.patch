@@ -1,0 +1,133 @@
+diff --git a/src/components/modals/AssetImportWizard.tsx b/src/components/modals/AssetImportWizard.tsx
+index 8de5a90..a8af7a1 100644
+--- a/src/components/modals/AssetImportWizard.tsx
++++ b/src/components/modals/AssetImportWizard.tsx
+@@ -23,6 +23,8 @@ import {
+   TableRow,
+ } from "@/components/ui/table";
+ import { Badge } from "@/components/ui/badge";
++import { Progress } from "@/components/ui/progress";
++import { Loader2 } from "lucide-react";
+ import type { Database } from "@/integrations/supabase/types";
+ import { useAuth } from "@/hooks/useAuth";
+ import { useWorkspace } from "@/hooks/useWorkspace";
+@@ -134,6 +136,8 @@ export default function AssetImportWizard({
+   const [processedRows, setProcessedRows] = useState<ProcessedAsset[]>([]);
+   const [skippedRows, setSkippedRows] = useState<SkippedRow[]>([]);
+   const [matchingExisting, setMatchingExisting] = useState(false);
++  const [importProgress, setImportProgress] = useState(0);
++  const [isImporting, setIsImporting] = useState(false);
+ 
+   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+     const file = e.target.files?.[0];
+@@ -160,10 +164,84 @@ export default function AssetImportWizard({
+       setMapping({});
+       setProcessedRows([]);
+       setSkippedRows([]);
++      setImportProgress(0);
++      setIsImporting(false);
+     }
+     onOpenChange(nextOpen);
+   };
+ 
++  const handleImport = async () => {
++    if (!activeWorkspace?.id || !user?.id) {
++      toast.error("Workspace or user not found");
++      return;
++    }
++
++    setIsImporting(true);
++    setStep("import");
++    setImportProgress(0);
++
++    const total = processedRows.length;
++    let processed = 0;
++    let created = 0;
++    let updated = 0;
++    let errors = 0;
++
++    for (const asset of processedRows) {
++      try {
++        if (asset.isNew) {
++          const { error } = await supabase.from("assets").insert({
++            user_id: user.id,
++            workspace_id: activeWorkspace.id,
++            hostname: asset.hostname,
++            ip_address: asset.ip_address || null,
++            asset_type: asset.asset_type || null,
++            criticality: asset.criticality,
++            environment: asset.environment,
++            os: asset.os || null,
++            os_version: asset.os_version || null,
++            mac_address: asset.mac_address || null,
++            owner: asset.owner || null,
++            location: asset.location || null,
++            notes: asset.notes || null,
++            tags: asset.tags && asset.tags.length > 0 ? asset.tags : null,
++          });
++          if (error) throw error;
++          created++;
++        } else if (asset.existingId) {
++          const { error } = await supabase
++            .from("assets")
++            .update({
++              ip_address: asset.ip_address || null,
++              asset_type: asset.asset_type || null,
++              criticality: asset.criticality,
++              environment: asset.environment,
++              os: asset.os || null,
++              os_version: asset.os_version || null,
++              mac_address: asset.mac_address || null,
++              owner: asset.owner || null,
++              location: asset.location || null,
++              notes: asset.notes || null,
++              tags: asset.tags && asset.tags.length > 0 ? asset.tags : null,
++            })
++            .eq("id", asset.existingId);
++          if (error) throw error;
++          updated++;
++        }
++      } catch (err) {
++        errors++;
++        console.error("Failed to import asset:", asset.hostname, err);
++      }
++
++      processed++;
++      setImportProgress(Math.round((processed / total) * 100));
++    }
++
++    setIsImporting(false);
++    toast.success(`Import complete: ${created} created, ${updated} updated, ${errors} errors`);
++    onImportComplete?.();
++    handleClose(false);
++  };
++
+   const processPreview = async () => {
+     const valid: ProcessedAsset[] = [];
+     const skipped: SkippedRow[] = [];
+@@ -448,14 +526,22 @@ export default function AssetImportWizard({
+               </details>
+             )}
+             <div className="flex justify-end">
+-              <Button onClick={() => setStep("import")}>Confirm Import</Button>
++              <Button onClick={handleImport} disabled={processedRows.length === 0 || isImporting}>
++                Import {processedRows.length} Asset{processedRows.length === 1 ? "" : "s"}
++              </Button>
+             </div>
+           </div>
+         )}
+ 
+         {step === "import" && (
+-          <div className="space-y-4">
+-            <p className="text-sm text-muted-foreground">Importing... (not yet implemented)</p>
++          <div className="p-6 space-y-6 flex flex-col items-center justify-center min-h-[200px]">
++            <Loader2 className="h-10 w-10 text-primary animate-spin" />
++            <div className="w-full max-w-md space-y-2">
++              <Progress value={importProgress} className="h-2" />
++              <p className="text-center text-sm text-muted-foreground">
++                Importing assets... {importProgress}%
++              </p>
++            </div>
+           </div>
+         )}
+       </DialogContent>
